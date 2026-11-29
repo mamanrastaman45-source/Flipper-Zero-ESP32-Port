@@ -1,0 +1,91 @@
+
+name: Build DIY ESP32-S3 N16R8
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "Pinout.txt"
+      - "build_diy.sh"
+      - "tools/gen_diy_board.py"
+      - ".github/workflows/build-diy.yml"
+      - "components/**"
+      - "main/**"
+      - "sdkconfig.defaults*"
+      - "partitions_*.csv"
+
+permissions:
+  contents: read
+
+jobs:
+  build-diy:
+    name: Build DIY ESP32-S3
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y git wget flex bison gperf python3 python3-pip python3-venv cmake ninja-build ccache libffi-dev libssl-dev dfu-util libusb-1.0-0 libglib2.0-dev
+
+      - name: Install ESP-IDF v5.4.1
+        run: |
+          mkdir -p "$HOME/esp"
+          git clone --branch v5.4.1 --depth 1 https://github.com/espressif/esp-idf.git "$HOME/esp/esp-idf"
+          "$HOME/esp/esp-idf/install.sh" esp32s3
+
+      - name: Validate original GPIO
+        run: |
+          python3 tools/gen_diy_board.py Pinout.txt
+          git diff --exit-code -- Pinout.txt
+          echo "Original Pinout.txt validated."
+
+      - name: Build firmware
+        shell: bash
+        run: |
+          set -euo pipefail
+          source "$HOME/esp/esp-idf/export.sh"
+          idf.py --version
+          bash ./build_diy.sh --clean --build-only
+
+      - name: Package firmware
+        if: success()
+        run: |
+          set -euo pipefail
+          BUILD="build_diy"
+          STAGE="diy-firmware"
+
+          test -s "$BUILD/furi_esp32.bin"
+          test -s "$BUILD/bootloader/bootloader.bin"
+          test -s "$BUILD/partition_table/partition-table.bin"
+
+          mkdir -p "$STAGE/bootloader" "$STAGE/partition_table"
+
+          cp "$BUILD/furi_esp32.bin" "$STAGE/furi_esp32.bin"
+          cp "$BUILD/bootloader/bootloader.bin" "$STAGE/bootloader/"
+          cp "$BUILD/partition_table/partition-table.bin" "$STAGE/partition_table/"
+
+          if [ -f "$BUILD/flash_project_args" ]; then
+            cp "$BUILD/flash_project_args" "$STAGE/flash_args.txt"
+          fi
+
+          cp Pinout.txt "$STAGE/Pinout.txt"
+
+          echo "DIY ESP32-S3 N16R8" > "$STAGE/BUILD_INFO.txt"
+          echo "ESP-IDF v5.4.1" >> "$STAGE/BUILD_INFO.txt"
+          echo "Original GPIO configuration retained" >> "$STAGE/BUILD_INFO.txt"
+
+      - name: Upload firmware BIN
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: DIY-ESP32-S3-N16R8-firmware
+          path: diy-firmware/
+          if-no-files-found: error
+          retention-days: 30
