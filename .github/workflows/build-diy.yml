@@ -70,7 +70,8 @@ jobs:
           cp "$BUILD/furi_esp32.bin" "$STAGE/furi_esp32.bin"
           cp "$BUILD/bootloader/bootloader.bin" "$STAGE/bootloader/"
           cp "$BUILD/partition_table/partition-table.bin" "$STAGE/partition_table/"
-
+          test -s "$BUILD/ota_data_initial.bin"
+          cp "$BUILD/ota_data_initial.bin" "$STAGE/ota_data_initial.bin"
           if [ -f "$BUILD/flash_project_args" ]; then
             cp "$BUILD/flash_project_args" "$STAGE/flash_args.txt"
           fi
